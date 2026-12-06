@@ -11,10 +11,10 @@ using namespace std;
 // ==============================================================================
 
 // Construtor
-AvlTree::AvlTree(){}
-AvlTree::AvlTree(int chave) : chave(chave), altura(0), dir(nullptr), esq(nullptr) {}
+AvlTree::AvlTree(struct Trecho vaga, criterio escolha) : trecho_disponivel(vaga), altura(0), criteiro_escolhido(escolha), dir(nullptr), esq(nullptr) {}
+
 // Getters
-int AvlTree::getChave()   const { return chave;  }
+const struct Trecho& AvlTree::getTrechoDisponivel()const { return this->trecho_disponivel; }
 int AvlTree::getAltura()  const { return altura; }
 
 // Setters
@@ -76,12 +76,12 @@ const unique_ptr<AvlTree>& AvlTree::encontrarMin(const unique_ptr<AvlTree>& no)
 }
 
 
-unique_ptr<AvlTree> AvlTree::removerNo(unique_ptr<AvlTree> no, int chave)
+unique_ptr<AvlTree> AvlTree::removerNo(unique_ptr<AvlTree> no, const Trecho &trecho)
 {
   if(no == nullptr) return nullptr;
 
-  if(chave < no->chave)      no->esq      = no->removerNo(move(no->esq), chave);
-  else if(chave > no->chave) no->dir      = no->removerNo(move(no->dir), chave);
+  if(vemAntes(trecho, no->trecho_disponivel))      no->esq = this->removerNo(move(no->esq), trecho);
+  else if(vemAntes(no->trecho_disponivel,trecho))  no->dir = this->removerNo(move(no->dir), trecho);
   else
   {
     if(no->dir == nullptr || no->esq == nullptr)
@@ -90,8 +90,8 @@ unique_ptr<AvlTree> AvlTree::removerNo(unique_ptr<AvlTree> no, int chave)
       return move(filho);
     }
     const unique_ptr<AvlTree>& suc = this->encontrarMin(no->dir);
-    no->chave = suc->chave;
-    no->dir   = no->removerNo(move(no->dir), no->chave);
+    no->trecho_disponivel = suc->trecho_disponivel;
+    no->dir   = this->removerNo(move(no->dir), no->trecho_disponivel);
   }
 
   this->AtualizarAltura(no);
@@ -101,13 +101,14 @@ unique_ptr<AvlTree> AvlTree::removerNo(unique_ptr<AvlTree> no, int chave)
   return move(no);
 }
 
-const unique_ptr<AvlTree>& AvlTree::buscarElemento(const unique_ptr<AvlTree>& raiz, int valor) const
+const unique_ptr<AvlTree>& AvlTree::buscarElemento(const unique_ptr<AvlTree>& raiz, const Trecho &trecho) const
 {
-  if(raiz == nullptr || raiz->chave == valor) return raiz;
+  if(raiz == nullptr) return raiz;
 
-  if(valor < raiz->chave) return buscarElemento(raiz->esq, valor);
+  if(vemAntes(trecho, raiz->trecho_disponivel)) return buscarElemento(raiz->esq, trecho);
+  else if(vemAntes(raiz->trecho_disponivel, trecho)) return buscarElemento(raiz->dir, trecho);
 
-  return buscarElemento(raiz->dir, valor);
+  return raiz;
 }
 
 int AvlTree::AlturaReal(const unique_ptr<AvlTree>& no)
@@ -153,23 +154,51 @@ unique_ptr<AvlTree> AvlTree::rebalancear(unique_ptr<AvlTree>no)
   return move(no);
 }
 
-unique_ptr<AvlTree> AvlTree::inserir(unique_ptr<AvlTree> no,int chave)
+unique_ptr<AvlTree> AvlTree::inserir(unique_ptr<AvlTree> no, const Trecho &trecho)
 {
-  if(no == nullptr) return make_unique<AvlTree>(chave);
+  if(no == nullptr) return make_unique<AvlTree>(trecho, this->criteiro_escolhido);
 
-  if(chave < no->chave) 
-    no->esq = this->inserir(move(no->esq), chave);
-  if(chave > no->chave)
-    no->dir = this->inserir(move(no->dir), chave);
+  if(vemAntes(trecho, no->trecho_disponivel)) 
+    no->esq = this->inserir(move(no->esq), trecho);
+  else if(vemAntes(no->trecho_disponivel, trecho))
+    no->dir = this->inserir(move(no->dir), trecho);
 
   this->AtualizarAltura(no);
   no = this->rebalancear(move(no));  
   return move(no);
 }
 
+const unique_ptr<AvlTree>& AvlTree::melhorVaga(const unique_ptr<AvlTree>& no, int tamanho_carro)
+{ 
+  if(verificarNull(no)) return no;
+
+  if(no->trecho_disponivel.tamanho >= tamanho_carro)
+  {
+    auto& mlhr_caso = this->melhorVaga(no->esq, tamanho_carro);
+    return (verificarNull(mlhr_caso)) ? no : mlhr_caso;
+  }
+  else
+    return this->melhorVaga(no->dir, tamanho_carro);
+}
+
+const unique_ptr<AvlTree>& AvlTree::vizinhoEsq(const unique_ptr<AvlTree>&no, int alvo)
+{
+  if(verificarNull(no)) return no;
+
+  if(no->trecho_disponivel.posicao < alvo)
+  {
+    const auto& candidato_valido = this->vizinhoEsq(no->dir, alvo);
+    return (verificarNull(candidato_valido)) ? no : candidato_valido;
+  }
+  else
+    return this->vizinhoEsq(no->esq, alvo);
+}
+
 void AvlTree::printarArvore(const unique_ptr<AvlTree>& raiz, int nivel)
 {
-  if(raiz == nullptr) return;
+  if(verificarNull(raiz)) return;
+
+  int fator_balanceamento = this->FatorBalanceamento(raiz);
 
   printarArvore(raiz->dir, nivel + 1);
 
@@ -178,9 +207,26 @@ void AvlTree::printarArvore(const unique_ptr<AvlTree>& raiz, int nivel)
     cout << "    ";
   }
 
-  cout << raiz->chave << endl;
+  cout << "[Tam: " << raiz->trecho_disponivel.tamanho
+       << " | Pos: " << raiz->trecho_disponivel.posicao
+       << " | FB: " << fator_balanceamento
+       << " | H: " << raiz->getAltura() << "]" << endl;
 
   printarArvore(raiz->esq, nivel + 1);
+}
+
+void AvlTree::printarLinear(const unique_ptr<AvlTree>& raiz)
+{
+  if(verificarNull(raiz)) return;
+
+  printarLinear(raiz->esq);
+
+  if(raiz->trecho_disponivel.vaga_disponivel == DISPONIVEL)
+    cout << "[Tam: " << raiz->trecho_disponivel.tamanho << " | DISPONIVEL] ";
+  else
+    cout << "[ID: " << raiz->trecho_disponivel.id_veiculo << " | OCUPADO] ";
+
+  printarLinear(raiz->dir);
 }
 
 int receberEntrada(const string& mensagem)
@@ -199,4 +245,18 @@ bool verificarNull(const unique_ptr<AvlTree>& no)
   if(no == nullptr) return true;
 
   return false;
+}
+
+//funcao que verifica a vagas
+bool AvlTree::vemAntes(const Trecho& trechoA, const Trecho& trechoB) const
+{
+  if(this->criteiro_escolhido == POR_POSICAO)
+    return (trechoA.posicao < trechoB.posicao) ? true : false;
+
+  if(trechoA.tamanho < trechoB.tamanho) 
+    return true;
+  else if(trechoA.tamanho > trechoB.tamanho)
+    return false; 
+
+  return (trechoA.posicao < trechoB.posicao) ? true : false;
 }
